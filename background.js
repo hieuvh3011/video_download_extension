@@ -3,6 +3,15 @@ importScripts('logger.js');
 // Track detected playlists per tab: [{ url, title, duration }]
 const playlistMap = {};
 
+// Restore playlistMap from session storage on service worker startup
+chrome.storage.session.get('playlistMap', (result) => {
+  if (result.playlistMap) Object.assign(playlistMap, result.playlistMap);
+});
+
+function savePlaylistMap() {
+  chrome.storage.session.set({ playlistMap });
+}
+
 function addPlaylist(tabId, url, title, duration = 0, fromContent = false) {
   if (!playlistMap[tabId]) playlistMap[tabId] = [];
   const existing = playlistMap[tabId].find(item => item.url === url);
@@ -12,10 +21,12 @@ function addPlaylist(tabId, url, title, duration = 0, fromContent = false) {
     if (fromContent) {
       if (title) existing.title = title;
       if (duration) existing.duration = duration;
+      savePlaylistMap();
     }
     return;
   }
   playlistMap[tabId].push({ url, title, duration });
+  savePlaylistMap();
   chrome.action.setBadgeText({ text: String(playlistMap[tabId].length), tabId });
   chrome.action.setBadgeBackgroundColor({ color: '#e74c3c', tabId });
 }
@@ -39,12 +50,14 @@ chrome.webRequest.onBeforeRequest.addListener(
 chrome.tabs.onUpdated.addListener((tabId, changeInfo) => {
   if (changeInfo.status === 'loading') {
     playlistMap[tabId] = [];
+    savePlaylistMap();
     chrome.action.setBadgeText({ text: '', tabId });
   }
 });
 
 chrome.tabs.onRemoved.addListener((tabId) => {
   delete playlistMap[tabId];
+  savePlaylistMap();
 });
 
 async function ensureOffscreenDocument() {
@@ -71,6 +84,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       const tabId = tabs[0]?.id;
       if (!tabId || !playlistMap[tabId]) return;
       playlistMap[tabId] = playlistMap[tabId].filter(item => item.url !== message.url);
+      savePlaylistMap();
       const count = playlistMap[tabId].length;
       chrome.action.setBadgeText({ text: count > 0 ? String(count) : '', tabId });
     });
@@ -108,14 +122,31 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     const { url, status, done, total, label } = message;
     chrome.storage.session.get('downloadStates', (result) => {
       const states = result.downloadStates || {};
-      states[url] = { status, done, total, label };
+      states[url] = { ...states[url], status, done, total, label };
       chrome.storage.session.set({ downloadStates: states });
     });
     return;
   }
 
   if (message.type === 'TRIGGER_DOWNLOAD') {
-    chrome.downloads.download({ url: message.blobUrl, filename: message.filename });
+    chrome.downloads.download({ url: message.blobUrl, filename: message.filename }, (downloadId) => {
+      if (chrome.runtime.lastError || !downloadId) return;
+      chrome.storage.session.get('downloadStates', (result) => {
+        const states = result.downloadStates || {};
+        if (states[message.url]) {
+          states[message.url].downloadId = downloadId;
+          chrome.storage.session.set({ downloadStates: states });
+        }
+      });
+    });
+    return;
+  }
+
+  if (message.type === 'SHOW_DOWNLOAD') {
+    chrome.storage.session.get('downloadStates', (result) => {
+      const downloadId = result.downloadStates?.[message.url]?.downloadId;
+      if (downloadId) chrome.downloads.show(downloadId);
+    });
     return;
   }
 

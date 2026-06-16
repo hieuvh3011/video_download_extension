@@ -29,6 +29,7 @@ function applyState(index, state) {
   if (!state || state.status === 'idle') {
     dlBtn.disabled = false;
     dlBtn.textContent = '⬇ Download';
+    dlBtn.dataset.action = '';
     if (cpBtn) cpBtn.disabled = false;
     if (progressWrap) progressWrap.style.display = 'none';
     return;
@@ -55,7 +56,8 @@ function applyState(index, state) {
     }
   } else if (status === 'done') {
     dlBtn.disabled = false;
-    dlBtn.textContent = '✅ Xong!';
+    dlBtn.textContent = '📂 Mở thư mục';
+    dlBtn.dataset.action = 'show';
     if (cpBtn) cpBtn.disabled = false;
     if (progressWrap) progressWrap.style.display = 'block';
     if (progressBar) { progressBar.classList.remove('indeterminate'); progressBar.style.width = '100%'; }
@@ -141,6 +143,11 @@ function renderVideoItem({ url: playlistUrl, title, duration }, index, initialSt
   });
 
   card.querySelector(`#dl-${index}`).addEventListener('click', () => {
+    const btn = document.getElementById(`dl-${index}`);
+    if (btn.dataset.action === 'show') {
+      chrome.runtime.sendMessage({ type: 'SHOW_DOWNLOAD', url: playlistUrl });
+      return;
+    }
     chrome.runtime.sendMessage({ type: 'START_DOWNLOAD', url: playlistUrl, title }, () => {
       applyState(index, { status: 'starting', done: 0, total: 0, label: 'Đang khởi động...' });
       startPolling();

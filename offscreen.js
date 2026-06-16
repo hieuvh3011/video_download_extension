@@ -185,6 +185,7 @@ async function doDownload(url, title) {
     await chrome.runtime.sendMessage({
       type: 'TRIGGER_DOWNLOAD',
       blobUrl,
+      url,
       filename: `riskpro-videos/${sanitizeFilename(title)}.mp4`,
     });
     // Keep blob alive long enough for chrome.downloads to fetch it
