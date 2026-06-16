@@ -3,10 +3,18 @@ importScripts('logger.js');
 // Track detected playlists per tab: [{ url, title, duration }]
 const playlistMap = {};
 
-function addPlaylist(tabId, url, title, duration = 0) {
+function addPlaylist(tabId, url, title, duration = 0, fromContent = false) {
   if (!playlistMap[tabId]) playlistMap[tabId] = [];
-  if (playlistMap[tabId].some(item => item.url === url)) return;
-
+  const existing = playlistMap[tabId].find(item => item.url === url);
+  if (existing) {
+    // Content script has the accurate section_title; webRequest fallback only has tab.title.
+    // Only overwrite when the update comes from the content script.
+    if (fromContent) {
+      if (title) existing.title = title;
+      if (duration) existing.duration = duration;
+    }
+    return;
+  }
   playlistMap[tabId].push({ url, title, duration });
   chrome.action.setBadgeText({ text: String(playlistMap[tabId].length), tabId });
   chrome.action.setBadgeBackgroundColor({ color: '#e74c3c', tabId });
@@ -18,6 +26,7 @@ chrome.webRequest.onBeforeRequest.addListener(
     const { url, tabId } = details;
     if (tabId >= 0 && url.includes('/api/hls/playlist') && url.includes('token=')) {
       chrome.tabs.get(tabId, (tab) => {
+        Logger.info(`webRequest caught playlist, tab.title="${tab?.title}"`);
         addPlaylist(tabId, url, tab?.title || `video-${tabId}`);
       });
     }
@@ -52,7 +61,8 @@ async function ensureOffscreenDocument() {
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (message.type === 'ADD_PLAYLIST') {
     const tabId = sender.tab?.id;
-    if (tabId) addPlaylist(tabId, message.url, message.title, message.duration);
+    Logger.info(`ADD_PLAYLIST from content script: title="${message.title}" tabId=${tabId}`);
+    if (tabId) addPlaylist(tabId, message.url, message.title, message.duration, true);
     return;
   }
 
