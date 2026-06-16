@@ -199,27 +199,11 @@ async function doDownload(url, title) {
   }
 }
 
-// In-memory queue — avoids chrome.storage (not available in offscreen documents)
-let isDownloading = false;
-const pendingQueue = [];
-
-async function runQueue() {
-  if (isDownloading) return;
-  isDownloading = true;
-  try {
-    while (pendingQueue.length) {
-      const { url, title } = pendingQueue.shift();
-      await doDownload(url, title);
-    }
-  } finally {
-    isDownloading = false;
-  }
-}
-
 chrome.runtime.onMessage.addListener((message) => {
   if (message.target !== 'offscreen') return;
   if (message.type === 'DO_DOWNLOAD') {
-    pendingQueue.push({ url: message.url, title: message.title });
-    runQueue().catch(err => Logger.error('runQueue', err));
+    // Each download runs concurrently. FFmpeg worker serializes exec() calls
+    // internally so concurrent remux operations don't conflict.
+    doDownload(message.url, message.title).catch(err => Logger.error('doDownload', err));
   }
 });
