@@ -115,7 +115,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   }
 
   if (message.type === 'TRIGGER_DOWNLOAD') {
-    chrome.downloads.download({ url: message.dataUrl, filename: message.filename });
+    chrome.downloads.download({ url: message.blobUrl, filename: message.filename });
     return;
   }
 

@@ -180,18 +180,15 @@ async function doDownload(url, title) {
     await ff.deleteFile(inFile).catch(() => {});
     await ff.deleteFile(outFile).catch(() => {});
 
-    const bytes = data instanceof Uint8Array ? data : new Uint8Array(data.buffer);
-    let binary = '';
-    const chunk = 8192;
-    for (let i = 0; i < bytes.length; i += chunk) {
-      binary += String.fromCharCode(...bytes.subarray(i, i + chunk));
-    }
-    const dataUrl = `data:video/mp4;base64,${btoa(binary)}`;
+    const mp4Blob = new Blob([data instanceof Uint8Array ? data : new Uint8Array(data.buffer)], { type: 'video/mp4' });
+    const blobUrl = URL.createObjectURL(mp4Blob);
     await chrome.runtime.sendMessage({
       type: 'TRIGGER_DOWNLOAD',
-      dataUrl,
+      blobUrl,
       filename: `riskpro-videos/${sanitizeFilename(title)}.mp4`,
     });
+    // Keep blob alive long enough for chrome.downloads to fetch it
+    setTimeout(() => URL.revokeObjectURL(blobUrl), 60000);
 
     Logger.info(`Hoàn tất download: "${title}"`);
     report(url, { status: 'done', done: segments.length, total: segments.length, label: 'Hoàn tất!' });
